@@ -121,6 +121,7 @@ struct eom_patch_data_unit {};
 
 struct patch_information_data {
     // helper variable
+    uint8_t patchType_;
     uint8_t patchMode_; // atdu_patch_mode
     size_t patchIndex_;
     size_t tileOrder_;

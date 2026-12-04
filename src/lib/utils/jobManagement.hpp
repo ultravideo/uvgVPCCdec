@@ -83,6 +83,8 @@ struct JobManager {
     static std::mutex submittedFrameFinalJobsMutex;
     static std::unique_ptr<ThreadQueue> threadQueue;
     static std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> previousGOFJobMap;
+    static std::vector<std::shared_ptr<Job>> pendingGOFJobs;
+    static void waitForAllGOFJobs();
     static std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> previousFrameJobMap;
     static std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> currentGOFJobMap;
     static std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> currentFrameJobMap;

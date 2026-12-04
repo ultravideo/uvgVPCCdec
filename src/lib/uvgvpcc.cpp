@@ -427,16 +427,24 @@ void API::emptyFrameQueue_v3crtp(bool limit_frame_rate) {
     }
 }
 
+// void API::emptyFrameQueue() {
+//     if (!JobManager::threadQueue || !JobManager::previousGOFJobMap) {
+//         return;
+//     }
+
+//     for (const auto& [key, job] : *JobManager::previousGOFJobMap) {
+//         if (key.getFuncName() == TO_STRING(API::decodeFrame)) {
+//             JobManager::threadQueue->waitForJob(job);
+//         }
+//     }
+// }
+
 void API::emptyFrameQueue() {
-    if (!JobManager::threadQueue || !JobManager::previousGOFJobMap) {
+    if (!JobManager::threadQueue) {
         return;
     }
-
-    for (const auto& [key, job] : *JobManager::previousGOFJobMap) {
-        if (key.getFuncName() == TO_STRING(API::decodeFrame)) {
-            JobManager::threadQueue->waitForJob(job);
-        }
-    }
+    // Wait for every submitted GOF job, not only the last GOF's (see JobManager::waitForAllGOFJobs).
+    JobManager::waitForAllGOFJobs();
 }
 
 // void API::emptyFrameQueue() {

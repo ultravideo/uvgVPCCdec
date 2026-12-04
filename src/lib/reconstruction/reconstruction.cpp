@@ -1130,6 +1130,13 @@ void Reconstruction::reconstructPointCloud(std::shared_ptr<uvgvpcc_dec::GOF>& go
     if (!sei_params.pbf_enable_flag && rec_params.num_tiles_in_atlas_frame == 1) { // No patch block filtering and using single tile
         // reconstruct_singleTile_noSei(gofUVG, gof_, rec_opts, rec_params);
         if (sei_params.geometry_smoothing_flag && rec_opts.applyGeoSmoothingType_ != 0) {
+            // The geometry smoothing path (including its color transfer) only supports the 16-bit attribute maps
+            // produced by the TMC2 color conversion.
+            if (!p_->useTMC2AttributeYUVConversion) {
+                throw std::runtime_error(
+                    "The bitstream enables geometry smoothing, which requires the TMC2 attribute color conversion: "
+                    "run with --TMC2Upscaling=true.\n");
+            }
             reconstruct_singleTile(gofUVG, gof_, rec_opts, rec_params, other_rec_params, sei_params);
         } else {
             printf("No geo Smoothing\n");

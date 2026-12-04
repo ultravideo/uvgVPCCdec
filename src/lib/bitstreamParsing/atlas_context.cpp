@@ -88,9 +88,9 @@ void atlas_context::write_atlas_tile_layer_rbsp_to_gof(const atlas_tile_layer_rb
     // printf("atlas_context::write_atlas_tile_layer_rbsp_to_gof ----------> start\n");
     for (size_t patch_index = 0; patch_index < pid_count; ++patch_index) {
         const patch_information_data& pid = rbsp.atdu_.patch_information_data_.at(patch_index);
-        auto patch_mode = pid.patchMode_;
+        const uint8_t patch_type = pid.patchType_;
 
-        if (patch_mode == P_INTRA || patch_mode == I_INTRA) { // Intra
+        if (patch_type == INTRA_PATCH) { // Intra
             // printf("INTRA MODE\n");
             uvgvpcc_dec::Patch patchUVG;
             const patch_data_unit& pdu = pid.patch_data_unit_;
@@ -138,7 +138,7 @@ void atlas_context::write_atlas_tile_layer_rbsp_to_gof(const atlas_tile_layer_rb
             patchUVG.patchHeightCanvas = patchUVG.patchHeightCanvasBlock * occupancy_resolution;
 
             frameUVG->patchList.push_back(patchUVG);
-        } else if (patch_mode == P_INTER) { // Inter
+        } else if (patch_type == INTER_PATCH) { // Inter
             uvgvpcc_dec::Patch patchUVG;
             const inter_patch_data_unit& ipdu = pid.inter_patch_data_unit_;
             
@@ -186,13 +186,13 @@ void atlas_context::write_atlas_tile_layer_rbsp_to_gof(const atlas_tile_layer_rb
             patchUVG.patchHeightCanvas = patchUVG.patchHeightCanvasBlock * occupancy_resolution;
 
             frameUVG->patchList.push_back(patchUVG);
-        } else if (patch_mode == P_MERGE) {
+        } else if (patch_type == MERGE_PATCH) {
 
-        } else if (patch_mode == P_SKIP || rbsp.ath_.ath_type == SKIP_TILE) {
+        } else if (patch_type == SKIP_PATCH || rbsp.ath_.ath_type == SKIP_TILE) {
 
-        } else if (patch_mode == P_RAW || patch_mode == I_RAW) {
+        } else if (patch_type == RAW_PATCH) {
 
-        } else if (patch_mode == P_EOM || patch_mode == I_EOM) {
+        } else if (patch_type == EOM_PATCH) {
 
         } else {
             std::printf( "Error: unknow frame/patch type \n" );
@@ -636,37 +636,46 @@ void atlas_context::read_patch_information_data(patch_information_data& pid, con
         // easily be removed
     } else if (ath.ath_type == P_TILE) {
         if (pid.patchMode_ == P_SKIP) {
+            pid.patchType_ = SKIP_PATCH;
             // skip mode: currently not supported but added it for convenience. Could
             // easily be removed
             // skipPatchDataUnit(bitstream);
         } else if (pid.patchMode_ == P_MERGE) {
+            pid.patchType_ = MERGE_PATCH;
             // const auto& mpdu = pid.merge_patch_data_unit_;
             // mergePatchDataUnit(mpdu, ath, syntax, bitstream);
         } else if (pid.patchMode_ == P_INTRA) {
+            pid.patchType_ = INTRA_PATCH;
             auto& pdu = pid.patch_data_unit_;
             read_patch_data_unit(pdu, ath, stream);
             // patchDataUnit(pdu, ath, syntax, bitstream);
         } else if (pid.patchMode_ == P_INTER) {
+            pid.patchType_ = INTER_PATCH;
             auto& ipdu = pid.inter_patch_data_unit_;
             read_inter_patch_data_unit(ipdu, ath, stream);
             // const auto& ipdu = pid.inter_patch_data_unit_;
             // interPatchDataUnit(ipdu, ath, syntax, bitstream);
         } else if (pid.patchMode_ == P_RAW) {
+            pid.patchType_ = RAW_PATCH;
             // const auto& rpdu = pid.raw_patch_data_unit_;
             // rawPatchDataUnit(rpdu, ath, syntax, bitstream);
         } else if (pid.patchMode_ == P_EOM) {
+            pid.patchType_ = EOM_PATCH;
             // const auto& epdu = pid.eom_patch_data_unit_;
             // eomPatchDataUnit(epdu, ath, syntax, bitstream);
         }
     } else if (ath.ath_type == I_TILE) {  // currently only use I_TILE types
         if (pid.patchMode_ == I_INTRA) {
+            pid.patchType_ = INTRA_PATCH;
             auto& pdu = pid.patch_data_unit_;
             read_patch_data_unit(pdu, ath, stream);
             // patchDataUnit(pdu, ath, syntax, bitstream);
         } else if (pid.patchMode_ == I_RAW) {
+            pid.patchType_ = RAW_PATCH;
             const auto& rpdu = pid.raw_patch_data_unit_;
             // rawPatchDataUnit(rpdu, ath, syntax, bitstream);
         } else if (pid.patchMode_ == I_EOM) {
+            pid.patchType_ = EOM_PATCH;
             const auto& epdu = pid.eom_patch_data_unit_;
             // eomPatchDataUnit(epdu, ath, syntax, bitstream);
         }
@@ -809,7 +818,7 @@ void atlas_context::read_atlas_sub_bitstream(const size_t& v3c_unit_payload_size
         const uint8_t nal_layer_id = bitstream_read(&stream_tmp, 6);
         const uint8_t nal_temporal_id_plus1 = bitstream_read(&stream_tmp, 3);
 
-        // printf(">>>>>>>>>>>>>>>>>>> Atlas type uni: %s\n",toString(nal_unit_type).c_str());
+        printf(">>>>>>>>>>>>>>>>>>> Atlas type uni: %s\n",toString(nal_unit_type).c_str());
         // printf("main bitstream bytes = %d, bits = %d\n", stream->len, stream->cur_bit);
         // printf("Tmp bitstream  bytes = %d, bits = %d\n", stream_tmp.len, stream_tmp.cur_bit);
         switch (nal_unit_type) {

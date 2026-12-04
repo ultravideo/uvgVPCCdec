@@ -96,6 +96,7 @@ namespace uvgvpcc_dec {
 std::vector<std::shared_ptr<Job>> JobManager::job_vec;
 std::unique_ptr<ThreadQueue> JobManager::threadQueue = nullptr;
 std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> JobManager::previousGOFJobMap = nullptr;
+std::vector<std::shared_ptr<Job>> JobManager::pendingGOFJobs;
 std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> JobManager::previousFrameJobMap = nullptr;
 std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> JobManager::currentGOFJobMap = nullptr;
 std::unique_ptr<std::unordered_map<jobKey, std::shared_ptr<Job>>> JobManager::currentFrameJobMap = nullptr;
@@ -153,14 +154,37 @@ void JobManager::submitCurrentFrameJobs() {
     currentFrameJobMap = std::make_unique<std::unordered_map<jobKey, std::shared_ptr<Job>>>();
 }
 
+// void JobManager::submitCurrentGOFJobs() {
+//     if (currentGOFJobMap) {
+//         for (const auto& jobPair : *currentGOFJobMap) {
+//             threadQueue->submitJob(jobPair.second);
+//         }
+//     }
+//     previousGOFJobMap = std::move(currentGOFJobMap);
+//     currentGOFJobMap = std::make_unique<std::unordered_map<jobKey, std::shared_ptr<Job>>>();
+// }
+
 void JobManager::submitCurrentGOFJobs() {
+    // Drop the finished GOF jobs: a job keeps its GOF input chunk alive until it is destroyed.
+    pendingGOFJobs.erase(std::remove_if(pendingGOFJobs.begin(), pendingGOFJobs.end(),
+                                        [](const std::shared_ptr<Job>& job) { return job->isDone(); }),
+                         pendingGOFJobs.end());
     if (currentGOFJobMap) {
         for (const auto& jobPair : *currentGOFJobMap) {
             threadQueue->submitJob(jobPair.second);
+            pendingGOFJobs.push_back(jobPair.second);
         }
     }
     previousGOFJobMap = std::move(currentGOFJobMap);
     currentGOFJobMap = std::make_unique<std::unordered_map<jobKey, std::shared_ptr<Job>>>();
+}
+
+// GOFs are decoded in parallel and an earlier GOF can finish after the last one: wait for all of them.
+void JobManager::waitForAllGOFJobs() {
+    for (const auto& job : pendingGOFJobs) {
+        threadQueue->waitForJob(job);
+    }
+    pendingGOFJobs.clear();
 }
 
 void JobManager::submitJob_direct(std::shared_ptr<uvgvpcc_dec::Job> job) {

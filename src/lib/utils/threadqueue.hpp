@@ -99,6 +99,7 @@ class Job : public std::enable_shared_from_this<Job> {
     bool isReady() const;
     void wait();
     void complete();
+    bool isDone() const { return completed_.load(); }  // set by complete() once the job has run
     std::string getName() const { return name_; }
     threadqueue_job_state getState() const { return state_; }
     void setState(threadqueue_job_state state) { state_ = state; }
