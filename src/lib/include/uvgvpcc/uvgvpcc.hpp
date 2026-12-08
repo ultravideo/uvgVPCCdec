@@ -22,6 +22,8 @@
 
 namespace uvgvpcc_dec {
 
+enum PCCCOLORFORMAT { UNKNOWN = 0, RGB444, YUV444, YUV420 };
+
 struct point3d {
     uint16_t data_[3];
 
@@ -237,6 +239,8 @@ struct GOF {
     size_t geometry_map_height;
     size_t attribute_map_width;
     size_t attribute_map_height;
+
+    PCCCOLORFORMAT colorFormat = YUV420;
 
     bool doubleLayer = false;
 

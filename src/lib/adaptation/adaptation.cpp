@@ -458,17 +458,21 @@ void Adaptation::adapt(std::shared_ptr<uvgvpcc_dec::GOF>& gofUVG, uvgvpcc_dec::A
     for (int i = 0; i < gofUVG->frames.size(); i++) {
         auto &frame = gofUVG->frames[i];
 
-        if (p_->useTMC2AttributeYUVConversion) {
-            // printf("---> useTMC2AttributeYUVConversion\n");
-            convertYUV16ToRGB8(frame->pointsAttribute16bits, frame->pointsAttribute);
-        } else {
-            if (p_->fastColorConversion) {
-                // printf("---> convert_colors_fast\n");
-                convert_colors_fast(frame->pointsAttribute);
+        if (gofUVG->colorFormat != RGB444) {
+            if (p_->useTMC2AttributeYUVConversion) {
+                // printf("---> useTMC2AttributeYUVConversion\n");
+                convertYUV16ToRGB8(frame->pointsAttribute16bits, frame->pointsAttribute);
             } else {
-                // printf("Using slow color conversion, color size: %zu\n", frame->pointsAttribute.size());
-                convert_colors_slow(frame->pointsAttribute);
+                if (p_->fastColorConversion) {
+                    // printf("---> convert_colors_fast\n");
+                    convert_colors_fast(frame->pointsAttribute);
+                } else {
+                    // printf("Using slow color conversion, color size: %zu\n", frame->pointsAttribute.size());
+                    convert_colors_slow(frame->pointsAttribute);
+                }
             }
+        } else {
+            printf("---> RGB444, no color conversion\n");
         }
 
         if (in_order_output) continue;

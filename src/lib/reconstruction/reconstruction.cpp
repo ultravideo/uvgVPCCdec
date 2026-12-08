@@ -65,6 +65,24 @@ static inline Vector3<uint8_t> get_attribute(
     return color;    
 }
 
+static inline Vector3<uint8_t> get_attribute_rgb(
+    const std::vector<uint8_t>& attributeMap, 
+    const size_t offsetU,
+    const size_t offsetV,
+    const size_t width, 
+    const size_t u, const size_t v
+) {
+    const size_t index = v * width + u;
+    Vector3<uint8_t> color;
+    // Y
+    color[0] = attributeMap[index]; 
+    // U
+    color[1] = attributeMap[offsetU + index]; 
+    // V
+    color[2] = attributeMap[offsetV + index];
+    return color;    
+}
+
 static inline Vector3<uint16_t> get_attribute(
     const std::vector<uint16_t>& attributeMap, 
     const size_t offsetU,
@@ -682,7 +700,9 @@ void set_reconstruction_parameters(
     rec_params.geo_bit_depth_3d                 = vps->geometry_info_.at(0).gi_geometry_3d_coordinates_bit_depth_minus1 + 1;
     rec_params.attribute_map_width              = gofUVG->attribute_map_width;
     rec_params.offsetU                          = rec_params.attribute_map_width * gofUVG->attribute_map_height;
-    rec_params.offsetV                          = p_->useTMC2AttributeYUVConversion ? (rec_params.offsetU << 1U) : rec_params.offsetU + (rec_params.offsetU >> 2U);
+    const bool attr444 = (gofUVG->colorFormat == RGB444 /* || == YUV444 */);
+    rec_params.offsetV = (p_->useTMC2AttributeYUVConversion || attr444) ? (rec_params.offsetU << 1U) : rec_params.offsetU + (rec_params.offsetU >> 2U);
+    // rec_params.offsetV                          = p_->useTMC2AttributeYUVConversion ? (rec_params.offsetU << 1U) : rec_params.offsetU + (rec_params.offsetU >> 2U);
 }
 
 
@@ -923,7 +943,12 @@ void reconstruct_singleTile_noSei(
                                 if (p_->useTMC2AttributeYUVConversion) {
                                     frame->pointsAttribute16bits.push_back(get_attribute(attributeMaps_16bits[i], rec_params.offsetU, rec_params.offsetV, rec_params.attribute_map_width, x, y));
                                 } else {
-                                    frame->pointsAttribute.push_back(get_attribute(attributeMaps[i], rec_params.offsetU, rec_params.offsetV, rec_params.attribute_map_width, x, y));
+                                    if (gofUVG->colorFormat == RGB444) {
+                                        frame->pointsAttribute.push_back(get_attribute_rgb(attributeMaps[i], rec_params.offsetU, rec_params.offsetV, rec_params.attribute_map_width, x, y));
+                                    } else {
+                                        frame->pointsAttribute.push_back(get_attribute(attributeMaps[i], rec_params.offsetU, rec_params.offsetV, rec_params.attribute_map_width, x, y));
+                                    }
+                                    // frame->pointsAttribute.push_back(get_attribute(attributeMaps[i], rec_params.offsetU, rec_params.offsetV, rec_params.attribute_map_width, x, y));
                                 }
                             } // get pointsGeometry and color the points
                         }
@@ -981,8 +1006,15 @@ void reconstruct_singleTile(
         const auto& geoMap1 = frame->geometryMapL1;
         const auto& geoMap2 = rec_params.multipleStreams_ ? frame->geometryMapL1 : frame->geometryMapL2;
 
+        // auto* attributeMaps_16bits = &frame->attributeMapL1_16bits;
+        // if (rec_params.layer_count > 1) {
+        //     attributeMaps_16bits[1] = (rec_params.multipleStreams_ ? frame->attributeMapL1_16bits : frame->attributeMapL2_16bits);
+        // } 
+
+        auto* attributeMaps = &frame->attributeMapL1;
         auto* attributeMaps_16bits = &frame->attributeMapL1_16bits;
         if (rec_params.layer_count > 1) {
+            attributeMaps[1] = (rec_params.multipleStreams_ ? frame->attributeMapL1 : frame->attributeMapL2);
             attributeMaps_16bits[1] = (rec_params.multipleStreams_ ? frame->attributeMapL1_16bits : frame->attributeMapL2_16bits);
         } 
 
@@ -1132,6 +1164,7 @@ void Reconstruction::reconstructPointCloud(std::shared_ptr<uvgvpcc_dec::GOF>& go
         if (sei_params.geometry_smoothing_flag && rec_opts.applyGeoSmoothingType_ != 0) {
             // The geometry smoothing path (including its color transfer) only supports the 16-bit attribute maps
             // produced by the TMC2 color conversion.
+            printf("Geo Smoothing enabled\n");
             if (!p_->useTMC2AttributeYUVConversion) {
                 throw std::runtime_error(
                     "The bitstream enables geometry smoothing, which requires the TMC2 attribute color conversion: "

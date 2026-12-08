@@ -652,43 +652,90 @@ void writeDecodedFramesToMapList_tmc2Yuv420yuv444Conversion_fast(
 
 }
 
-void copyYuv420p10leTo8bitMap(AVFrame* frame, std::vector<uint8_t>& map)
-{
-    const int width  = frame->width;
-    const int height = frame->height;
-
-    const int uvWidth  = width / 2;
-    const int uvHeight = height / 2;
-
-    const size_t sizeY  = size_t(width) * size_t(height);
-    const size_t sizeUV = size_t(uvWidth) * size_t(uvHeight);
-
-    // map.resize(sizeY + 2 * sizeUV);
-    map.resize(sizeY + (sizeY >> 1));
-
-    uint8_t* dstY = map.data();
-    uint8_t* dstU = dstY + sizeY;
-    uint8_t* dstV = dstU + sizeUV;
-
-    for (int y = 0; y < height; ++y) {
-        const uint16_t* srcY =
-            reinterpret_cast<const uint16_t*>(frame->data[0] + y * frame->linesize[0]);
-
-        for (int x = 0; x < width; ++x) {
-            dstY[y * width + x] = static_cast<uint8_t>(srcY[x] >> 2);
-        }
+void writeDecodedFramesToMapList_directYUV420toYUV444(
+    const std::shared_ptr<uvgvpcc_dec::GOF>& gof, 
+    std::vector<std::reference_wrapper<std::vector<uint16_t>>> &mapList, 
+    std::vector<AVFrame*> &frames,
+    const DECODER_TYPE& decoderType
+) {
+    if (frames.empty()) {
+        throw std::runtime_error("FFmpeg decoder produced no frames.");
     }
 
-    for (int y = 0; y < uvHeight; ++y) {
-        const uint16_t* srcU =
-            reinterpret_cast<const uint16_t*>(frame->data[1] + y * frame->linesize[1]);
-        const uint16_t* srcV =
-            reinterpret_cast<const uint16_t*>(frame->data[2] + y * frame->linesize[2]);
+    const int height = frames.front()->height;
+    const int width  = frames.front()->width;
 
-        for (int x = 0; x < uvWidth; ++x) {
-            dstU[y * uvWidth + x] = static_cast<uint8_t>(srcU[x] >> 2);
-            dstV[y * uvWidth + x] = static_cast<uint8_t>(srcV[x] >> 2);
+    // Store the map size
+    gof->attribute_map_width  = (size_t)width;
+    gof->attribute_map_height = (size_t)height;
+    
+    const size_t sizeY  = size_t(width) * size_t(height);
+    const size_t sizeUV = sizeY >> 2U;
+    const size_t UV_width = width >> 1; // width / 2
+    const size_t UV_height = height >> 1;
+    const size_t map_size = sizeY*3;
+    const size_t copySize_Y = width * sizeof(uint16_t);
+    const size_t copySize_UV = UV_width * sizeof(uint16_t);
+
+    float minV_uv = -0.5f; // Chroma
+    float maxV_uv = 0.5f; // Chroma
+    float minV_y =  0.f;
+    float maxV_y = 1.f;
+
+    std::vector<float> yuv420_f[3];
+    yuv420_f[1].resize(sizeUV);
+    yuv420_f[2].resize(sizeUV);
+
+    bool is_yuv42010ple = frames.front()->format == AV_PIX_FMT_YUV420P10LE;
+
+    for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
+        AVFrame* frame = frames[frame_index];
+        std::vector<uint16_t>& map = mapList[frame_index].get();
+
+        map.resize(map_size); // Y + U + V
+        uint16_t* dstY = map.data();
+        uint16_t* dstU = map.data() + sizeY;
+        uint16_t* dstV = map.data() + sizeY * 2;
+
+        if (is_yuv42010ple) {
+            // Copy 10bits to 16 bits
+            for (int y = 0; y < height; ++y) { // Copy Y plane
+                memcpy(dstY + y*width, frame->data[0] + y*frame->linesize[0], copySize_Y);
+            }
+            for (int y = 0; y < UV_height; ++y) {
+                memcpy(dstU + y*UV_width, frame->data[1] + y*frame->linesize[1], copySize_UV);
+                memcpy(dstV + y*UV_width, frame->data[2] + y*frame->linesize[2], copySize_UV);
+            }
+
+            // Convert UV 
+            
+        } else {
+            // Copy 8bits to 16 bits
+            // for (int y = 0; y < height; ++y) {
+            //     const uint8_t* srcRow = frame->data[0] + y * frame->linesize[0];
+            //     uint16_t* dstRow = dstY + y * width;
+
+            //     for (int x = 0; x < width; ++x) {
+            //         dstRow[x] = static_cast<uint16_t>(srcRow[x]) * 257u;
+            //     }
+            // }
+
+            // for (int y = 0; y < UV_height; ++y) {
+            //     const uint8_t* srcRowU = frame->data[1] + y * frame->linesize[1];
+            //     const uint8_t* srcRowV = frame->data[2] + y * frame->linesize[2];
+            //     uint16_t* dstRowU = dstU + y * UV_width;
+            //     uint16_t* dstRowV = dstV + y * UV_width;
+
+            //     for (int x = 0; x < UV_width; ++x) {
+            //         dstRowU[x] = static_cast<uint16_t>(srcRowU[x]) * 257u;
+            //         dstRowV[x] = static_cast<uint16_t>(srcRowV[x]) * 257u;
+            //     }
+            // }            
         }
+
+        
+
+        av_frame_free(&frame);
     }
 }
 
@@ -819,28 +866,111 @@ void writeDecodedFramesToMapList(
     }
 
     const size_t sizeY  = size_t(width) * size_t(height);
-    const size_t UV_width = width >> 1; // width / 2
-    const size_t UV_height = height >> 1;
-    const size_t sizeUV = sizeY >> 2U;
-    const size_t total_size = sizeY + (sizeY >> 1);
+    // const size_t UV_width = width >> 1; // width / 2
+    // const size_t UV_height = height >> 1;
+    // const size_t sizeUV = sizeY >> 2U;
+    // const size_t total_size = sizeY + (sizeY >> 1);
 
-    int Y_widths[height];
-    int Y_linesizes[height];
-    for (int y = 0; y < height; y++) {
-        Y_widths[y] = y*width;
-        Y_linesizes[y] = y*frames.front()->linesize[0];
-    }
+    // int Y_widths[height];
+    // int Y_linesizes[height];
+    // for (int y = 0; y < height; y++) {
+    //     Y_widths[y] = y*width;
+    //     Y_linesizes[y] = y*frames.front()->linesize[0];
+    // }
 
-    int UV_widths[UV_height];
-    int UV_linesizes[UV_height];
-    for (int y = 0; y < UV_height; y++) {
-        UV_widths[y] = y*UV_width;
-        UV_linesizes[y] = y*frames.front()->linesize[1];
-    }
+    // int UV_widths[UV_height];
+    // int UV_linesizes[UV_height];
+    // for (int y = 0; y < UV_height; y++) {
+    //     UV_widths[y] = y*UV_width;
+    //     UV_linesizes[y] = y*frames.front()->linesize[1];
+    // }
+
+
+    // AV_PIX_FMT_GBRP, RGB444 8bits
+    // AV_PIX_FMT_GBRP10LE, RGB444 10bits
+    // AV_PIX_FMT_YUV444P, YUV444, 8bits
+    // AV_PIX_FMT_YUV444P10LE, YUV444, 10bits
 
     bool is_yuv42010ple = frames.front()->format == AV_PIX_FMT_YUV420P10LE;
 
-    if (is_yuv42010ple) { // bit depth = 10
+    const AVPixelFormat pixelFormat = static_cast<AVPixelFormat>(frames.front()->format);
+    // std::cout << "Decoded pixel format: "
+    //           << av_get_pix_fmt_name(pixelFormat) << " (" << pixelFormat << ")"
+    //           << std::endl;
+    // printf("===============> color format: %d\n", frames.front()->format);
+
+    // bool is444_8bits = pixelFormat == AV_PIX_FMT_YUV444P || pixelFormat == AV_PIX_FMT_GBRP;
+    // bool is444_10bits = pixelFormat == AV_PIX_FMT_YUV444P10LE || pixelFormat == AV_PIX_FMT_GBRP10LE;
+    // bool is420_8bits = pixelFormat == AV_PIX_FMT_YUV420P;
+    // bool is420_10bits = pixelFormat == AV_PIX_FMT_YUV420P10LE;
+
+    if (pixelFormat == AV_PIX_FMT_GBRP || pixelFormat == AV_PIX_FMT_GBRP10LE) {
+        gof->colorFormat = uvgvpcc_dec::RGB444;
+    } else if (pixelFormat == AV_PIX_FMT_YUV444P || pixelFormat == AV_PIX_FMT_YUV444P10LE) {
+        gof->colorFormat = uvgvpcc_dec::YUV444;
+    } else if (pixelFormat == AV_PIX_FMT_YUV420P || pixelFormat == AV_PIX_FMT_YUV420P10LE) {
+        gof->colorFormat = uvgvpcc_dec::YUV420;
+    } else {
+        gof->colorFormat = uvgvpcc_dec::UNKNOWN;
+    }
+
+    if (pixelFormat == AV_PIX_FMT_GBRP) { // 8 bit-depth to 8 bits
+        printf("Decoded pixel format is RGB444 8bits\n");
+        const size_t total_size = sizeY * 3;
+        
+        for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
+            AVFrame* frame = frames[frame_index];
+            std::vector<uint8_t>& map = mapList[frame_index].get();
+            map.resize(total_size);
+
+            uint8_t* dstR = map.data();
+            uint8_t* dstG = dstR + sizeY;
+            uint8_t* dstB = dstG + sizeY;
+
+            for (int y = 0; y < height; ++y) {
+                memcpy(dstR + y*width, frame->data[2] + y*frame->linesize[2], width); // R
+                memcpy(dstG + y*width, frame->data[0] + y*frame->linesize[0], width); // G
+                memcpy(dstB + y*width, frame->data[1] + y*frame->linesize[1], width); // B
+            }
+
+            av_frame_free(&frames[frame_index]);
+        }
+    } else if (pixelFormat == AV_PIX_FMT_GBRP10LE) { // 10 bit-depth to 10 bits
+        printf("Decoded pixel format is RGB444 10bits\n");
+        
+    } else if (pixelFormat == AV_PIX_FMT_YUV444P) { // 8 bit-depth to 8 bits
+        printf("Decoded pixel format is YUV444 8bits\n");
+        const size_t UV_width = width >> 1; // width / 2
+        const size_t UV_height = height >> 1;
+        const size_t total_size = sizeY * 3;
+
+        for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
+            AVFrame* frame = frames[frame_index];
+            std::vector<uint8_t>& map = mapList[frame_index].get();
+
+            map.resize(total_size); // Y + U + V
+            uint8_t* dstY = map.data();
+            uint8_t* dstU = dstY + sizeY;
+            uint8_t* dstV = dstU + sizeY;
+            // Copy Y, U and V planes
+            for (int y = 0; y < height; ++y) {
+                memcpy(dstY + y*width, frame->data[0] + y*frame->linesize[0], width);
+                memcpy(dstU + y*width, frame->data[1] + y*frame->linesize[1], width);
+                memcpy(dstV + y*width, frame->data[2] + y*frame->linesize[2], width);
+            }
+
+            av_frame_free(&frame);
+        }
+    } else if (pixelFormat == AV_PIX_FMT_YUV444P10LE) { // 10 bit-depth to 10 bits
+        printf("Decoded pixel format is YUV444 10bits\n");
+
+    } else if (pixelFormat == AV_PIX_FMT_YUV420P) { // 8 bit-depth to 8 bits
+        printf("Decoded pixel format is YUV420 8bits\n");
+        const size_t UV_width = width >> 1; // width / 2
+        const size_t UV_height = height >> 1;
+        const size_t sizeUV = sizeY >> 2U;
+        const size_t total_size = sizeY + (sizeY >> 1);
+
         for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
             AVFrame* frame = frames[frame_index];
             std::vector<uint8_t>& map = mapList[frame_index].get();
@@ -851,55 +981,123 @@ void writeDecodedFramesToMapList(
             uint8_t* dstV = dstU + sizeUV;
             // Copy Y plane
             for (int y = 0; y < height; ++y) {
-                const uint16_t* srcY = reinterpret_cast<const uint16_t*>(frame->data[0] + Y_linesizes[y]);
-                for (int x = 0; x < width; ++x) {
-                    // dstY[Y_widths[y] + x] = static_cast<uint8_t>(srcY[x] >> 2);
+                memcpy(dstY + y*width, frame->data[0] + y*frame->linesize[0], width);
+            }
 
-                    uint16_t out = (srcY[x] + 2) >> 2;
-                    dstY[Y_widths[y] + x] = static_cast<uint8_t>(std::min<uint16_t>(out, 255));
+            // Copy U and V planes
+            for (int y = 0; y < UV_height; ++y) {
+                memcpy(dstU + y*UV_width, frame->data[1] + y*frame->linesize[1], UV_width);
+                memcpy(dstV + y*UV_width, frame->data[2] + y*frame->linesize[2], UV_width);
+            }
+
+            av_frame_free(&frame);
+        }
+    } else if (pixelFormat == AV_PIX_FMT_YUV420P10LE) { // 10 bit-depth to 8 bits
+        printf("Decoded pixel format is YUV420 10bits\n");
+        const size_t UV_width = width >> 1; // width / 2
+        const size_t UV_height = height >> 1;
+        const size_t sizeUV = sizeY >> 2U;
+        const size_t total_size = sizeY + (sizeY >> 1);
+
+        for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
+            AVFrame* frame = frames[frame_index];
+            std::vector<uint8_t>& map = mapList[frame_index].get();
+
+            map.resize(total_size); // Y + U + V
+            uint8_t* dstY = map.data();
+            uint8_t* dstU = dstY + sizeY;
+            uint8_t* dstV = dstU + sizeUV;
+
+            // Copy Y plane
+            for (int y = 0; y < height; ++y) {
+                const uint16_t* srcY = reinterpret_cast<const uint16_t*>(frame->data[0] + y*frame->linesize[0]);
+                uint8_t* dstY_row = dstY + y*width;
+                for (int x = 0; x < width; ++x) {
+                    const uint16_t out = (srcY[x] + 2) >> 2;
+                    dstY_row[x] = static_cast<uint8_t>(std::min<uint16_t>(out, 255));
                 }
             }
 
             // Copy U and V planes
             for (int y = 0; y < UV_height; ++y) {
-                const uint16_t* srcU = reinterpret_cast<const uint16_t*>(frame->data[1] + UV_linesizes[y]);
-                const uint16_t* srcV = reinterpret_cast<const uint16_t*>(frame->data[2] + UV_linesizes[y]);
+                const uint16_t* srcU = reinterpret_cast<const uint16_t*>(frame->data[1] + y*frame->linesize[1]);
+                const uint16_t* srcV = reinterpret_cast<const uint16_t*>(frame->data[2] + y*frame->linesize[2]);
+                uint8_t* dstU_row = dstU + y*UV_width;
+                uint8_t* dstV_row = dstV + y*UV_width;
                 for (int x = 0; x < UV_width; ++x) {
-                    // dstU[UV_widths[y] + x] = static_cast<uint8_t>(srcU[x] >> 2);
-                    // dstV[UV_widths[y] + x] = static_cast<uint8_t>(srcV[x] >> 2);
-
-                    uint16_t out_u = (srcU[x] + 2) >> 2;
-                    uint16_t out_v = (srcV[x] + 2) >> 2;
-                    dstU[UV_widths[y] + x] = static_cast<uint8_t>(std::min<uint16_t>(out_u, 255));
-                    dstV[UV_widths[y] + x] = static_cast<uint8_t>(std::min<uint16_t>(out_v, 255));
+                    const uint16_t out_u = (srcU[x] + 2) >> 2;
+                    const uint16_t out_v = (srcV[x] + 2) >> 2;
+                    dstU_row[x] = static_cast<uint8_t>(std::min<uint16_t>(out_u, 255));
+                    dstV_row[x] = static_cast<uint8_t>(std::min<uint16_t>(out_v, 255));
                 }
             }
             
             av_frame_free(&frame);
         }
-    } else { // bit depth = 8
-        for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
-            AVFrame* frame = frames[frame_index];
-            std::vector<uint8_t>& map = mapList[frame_index].get();
-
-            map.resize(total_size); // Y + U + V
-            uint8_t* dstY = map.data();
-            uint8_t* dstU = dstY + sizeY;
-            uint8_t* dstV = dstU + sizeUV;
-            // Copy Y plane
-            for (int y = 0; y < height; ++y) {
-                memcpy(dstY + Y_widths[y], frame->data[0] + Y_linesizes[y], width);
-            }
-
-            // Copy U and V planes
-            for (int y = 0; y < UV_height; ++y) {
-                memcpy(dstU + UV_widths[y], frame->data[1] + UV_linesizes[y], UV_width);
-                memcpy(dstV + UV_widths[y], frame->data[2] + UV_linesizes[y], UV_width);
-            }
-
-            av_frame_free(&frame);
-        }
+    } else {
+        printf("Decoded pixel format is unknown\n");
     }
+
+    // if (is_yuv42010ple) { // bit depth = 10
+    //     for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
+    //         AVFrame* frame = frames[frame_index];
+    //         std::vector<uint8_t>& map = mapList[frame_index].get();
+
+    //         map.resize(total_size); // Y + U + V
+    //         uint8_t* dstY = map.data();
+    //         uint8_t* dstU = dstY + sizeY;
+    //         uint8_t* dstV = dstU + sizeUV;
+    //         // Copy Y plane
+    //         for (int y = 0; y < height; ++y) {
+    //             const uint16_t* srcY = reinterpret_cast<const uint16_t*>(frame->data[0] + Y_linesizes[y]);
+    //             for (int x = 0; x < width; ++x) {
+    //                 // dstY[Y_widths[y] + x] = static_cast<uint8_t>(srcY[x] >> 2);
+
+    //                 uint16_t out = (srcY[x] + 2) >> 2;
+    //                 dstY[Y_widths[y] + x] = static_cast<uint8_t>(std::min<uint16_t>(out, 255));
+    //             }
+    //         }
+
+    //         // Copy U and V planes
+    //         for (int y = 0; y < UV_height; ++y) {
+    //             const uint16_t* srcU = reinterpret_cast<const uint16_t*>(frame->data[1] + UV_linesizes[y]);
+    //             const uint16_t* srcV = reinterpret_cast<const uint16_t*>(frame->data[2] + UV_linesizes[y]);
+    //             for (int x = 0; x < UV_width; ++x) {
+    //                 // dstU[UV_widths[y] + x] = static_cast<uint8_t>(srcU[x] >> 2);
+    //                 // dstV[UV_widths[y] + x] = static_cast<uint8_t>(srcV[x] >> 2);
+
+    //                 uint16_t out_u = (srcU[x] + 2) >> 2;
+    //                 uint16_t out_v = (srcV[x] + 2) >> 2;
+    //                 dstU[UV_widths[y] + x] = static_cast<uint8_t>(std::min<uint16_t>(out_u, 255));
+    //                 dstV[UV_widths[y] + x] = static_cast<uint8_t>(std::min<uint16_t>(out_v, 255));
+    //             }
+    //         }
+            
+    //         av_frame_free(&frame);
+    //     }
+    // } else { // bit depth = 8
+    //     for (size_t frame_index = 0; frame_index < frames.size(); ++frame_index) {
+    //         AVFrame* frame = frames[frame_index];
+    //         std::vector<uint8_t>& map = mapList[frame_index].get();
+
+    //         map.resize(total_size); // Y + U + V
+    //         uint8_t* dstY = map.data();
+    //         uint8_t* dstU = dstY + sizeY;
+    //         uint8_t* dstV = dstU + sizeUV;
+    //         // Copy Y plane
+    //         for (int y = 0; y < height; ++y) {
+    //             memcpy(dstY + Y_widths[y], frame->data[0] + Y_linesizes[y], width);
+    //         }
+
+    //         // Copy U and V planes
+    //         for (int y = 0; y < UV_height; ++y) {
+    //             memcpy(dstU + UV_widths[y], frame->data[1] + UV_linesizes[y], UV_width);
+    //             memcpy(dstV + UV_widths[y], frame->data[2] + UV_linesizes[y], UV_width);
+    //         }
+
+    //         av_frame_free(&frame);
+    //     }
+    // }
 }
 
 
@@ -934,9 +1132,6 @@ void DecoderFFmpeg::decodeGOFMaps(const std::shared_ptr<uvgvpcc_dec::GOF>& gof) 
         throw std::runtime_error(decoderName + ": Failed to open codec.");
     }
 
-    std::vector<std::reference_wrapper<std::vector<uint8_t>>> mapList;
-    setMapList(gof, mapList, decoderType_);
-
     std::vector<uint8_t>& bitstream = getBitstream(gof, decoderType_);
 
     std::vector<AVFrame*> frames = {};
@@ -944,10 +1139,14 @@ void DecoderFFmpeg::decodeGOFMaps(const std::shared_ptr<uvgvpcc_dec::GOF>& gof) 
     avcodec_free_context(&codec_ctx);
 
     if (decoderType_ == ATTRIBUTE && p_->useTMC2AttributeYUVConversion) {
+        printf("===================> Mapdecoing: 16 bits\n");
         std::vector<std::reference_wrapper<std::vector<uint16_t>>> mapList_16bit;
         setMapList_16bit(gof, mapList_16bit);
         writeDecodedFramesToMapList_tmc2Yuv420yuv444Conversion_fast(gof, mapList_16bit, frames, decoderType_);
     } else {
+        printf("===================> Mapdecoing: 8 bits\n");
+        std::vector<std::reference_wrapper<std::vector<uint8_t>>> mapList;
+        setMapList(gof, mapList, decoderType_);
         writeDecodedFramesToMapList(gof, mapList, frames, decoderType_);
     }
 
