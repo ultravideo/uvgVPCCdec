@@ -4,6 +4,10 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/incl
 
 configure_file(version.cpp.in version.cpp)
 
+# The public header uvgvpcc.hpp, included by every library below, includes zmq.hpp: all of them use cppzmq
+find_package(cppzmq CONFIG REQUIRED)
+link_libraries(cppzmq)
+
 add_subdirectory(utils)
 add_subdirectory(bitstreamParsing)
 add_subdirectory(mapDecoding)
